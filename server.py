@@ -28,8 +28,11 @@ def collect_vault_notes(vault_path: Path, today_iso: str) -> list[dict]:
     if not vault_path.is_dir():
         return []
 
+    def raise_walk_error(error: OSError) -> None:
+        raise error
+
     notes = []
-    for root, dirnames, filenames in os.walk(vault_path):
+    for root, dirnames, filenames in os.walk(vault_path, onerror=raise_walk_error):
         dirnames[:] = [d for d in sorted(dirnames) if d not in EXCLUDED_DIRS]
 
         rel_root = Path(root).relative_to(vault_path)
@@ -47,7 +50,7 @@ def collect_vault_notes(vault_path: Path, today_iso: str) -> list[dict]:
 
             try:
                 content = file_path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
+            except UnicodeDecodeError:
                 continue
 
             if not TASK_LINE_RE.search(content):
@@ -79,13 +82,30 @@ class StartpageHandler(http.server.SimpleHTTPRequestHandler):
         super().do_GET()
 
     def _handle_obsidian_tasks(self) -> None:
+        if not self.vault_path.is_dir():
+            self._send_api_error("Configured Obsidian vault is unavailable")
+            return
+
         today_iso = datetime.date.today().isoformat()
-        notes = collect_vault_notes(self.vault_path, today_iso)
+        try:
+            notes = collect_vault_notes(self.vault_path, today_iso)
+        except OSError:
+            self._send_api_error("Configured Obsidian vault could not be read")
+            return
         payload = json.dumps(
             {"today": today_iso, "notes": notes}, ensure_ascii=False
         ).encode("utf-8")
 
         self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def _send_api_error(self, message: str) -> None:
+        payload = json.dumps({"error": message}).encode("utf-8")
+        self.send_response(503)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")

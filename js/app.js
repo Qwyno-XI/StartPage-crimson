@@ -16,8 +16,7 @@
     activeTabId: initialTabId,
     activeEngineKey: cfg.defaultEngine || 'b',
     tasks: obs.loadTasks(cfg.defaultObsidianTasks),
-    taskFilter: 'open',
-    taskQuery: '',
+    isSyncing: false,
     obsidianSettings: obs.loadSettings(cfg.defaultObsidianTagFilter ?? '#target'),
   };
 
@@ -37,8 +36,6 @@
     tasksList: document.getElementById('tasks-list'),
     tasksEmpty: document.getElementById('tasks-empty'),
     tasksCount: document.getElementById('tasks-count'),
-    taskFilters: document.getElementById('task-filters'),
-    taskSearch: document.getElementById('task-search'),
     dropzone: document.getElementById('obsidian-dropzone'),
     sourceLabel: document.getElementById('obsidian-source-label'),
     btnImportVault: document.getElementById('btn-import-vault'),
@@ -244,50 +241,24 @@
     return obs.filterTasksByTag(state.tasks, state.obsidianSettings.tagFilter);
   }
 
-  function getFilteredTasks() {
-    const q = state.taskQuery.toLowerCase().trim();
-
-    return getTagMatchedTasks()
-      .filter((t) => {
-        if (state.taskFilter === 'open' && t.done) return false;
-        if (state.taskFilter === 'done' && !t.done) return false;
-        if (q) {
-          const hay = `${t.text} ${t.tags.join(' ')} ${t.source}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => {
-        if (a.done !== b.done) return a.done ? 1 : -1;
-        return (b.priorityWeight || 1) - (a.priorityWeight || 1);
-      });
+  function getVisibleTasks() {
+    return getTagMatchedTasks();
   }
 
   function renderTasks() {
-    const filtered = getFilteredTasks();
-    const openCount = getTagMatchedTasks().filter((t) => !t.done).length;
-    el.tasksCount.textContent = String(openCount);
+    const visibleTasks = getVisibleTasks();
+    el.tasksCount.textContent = String(visibleTasks.length);
 
     el.tasksList.innerHTML = '';
-    if (filtered.length === 0) {
+    if (visibleTasks.length === 0) {
       el.tasksEmpty.classList.remove('hidden');
       return;
     }
     el.tasksEmpty.classList.add('hidden');
 
-    for (const task of filtered) {
+    for (const task of visibleTasks) {
       const li = document.createElement('li');
       li.className = `task-item ${task.done ? 'done' : ''}`;
-
-      const chk = document.createElement('input');
-      chk.type = 'checkbox';
-      chk.className = 'task-checkbox';
-      chk.checked = task.done;
-      chk.addEventListener('change', () => {
-        task.done = chk.checked;
-        obs.saveTasks(state.tasks);
-        renderTasks();
-      });
 
       const body = document.createElement('div');
       body.className = 'task-body';
@@ -323,7 +294,6 @@
 
       if (metaEl.children.length > 0) body.appendChild(metaEl);
 
-      li.appendChild(chk);
       li.appendChild(body);
       el.tasksList.appendChild(li);
     }
@@ -350,44 +320,36 @@
   async function handleImportedFiles(fileList) {
     const { tasks, fileCount } = await obs.readFilesList(fileList);
     if (fileCount === 0) return;
-    state.tasks = obs.filterTasksByTag(tasks, state.obsidianSettings.tagFilter);
+    state.tasks = tasks;
     obs.saveTasks(state.tasks);
     el.sourceLabel.textContent = `Импорт: ${fileCount} файл(ов)`;
     renderTasks();
   }
 
   async function syncFromRemote() {
+    if (state.isSyncing) return;
+    state.isSyncing = true;
+    el.btnSyncRemote.disabled = true;
     try {
       el.sourceLabel.textContent = 'Синхронизация...';
       const remoteTasks = await obs.fetchFromSettings(state.obsidianSettings);
-      if (remoteTasks) {
-        state.tasks = obs.filterTasksByTag(remoteTasks, state.obsidianSettings.tagFilter);
+      if (remoteTasks !== null) {
+        state.tasks = remoteTasks;
         obs.saveTasks(state.tasks);
         renderTasks();
         updateSourceUI();
       }
     } catch (err) {
-      el.sourceLabel.textContent = `Ошибка: ${err.message}`;
+      el.sourceLabel.textContent = `Ошибка синхронизации: ${err.message}. Показан сохраненный список`;
+    } finally {
+      state.isSyncing = false;
+      el.btnSyncRemote.disabled = false;
     }
   }
 
   function initObsidianPanel() {
     updateSourceUI();
     renderTasks();
-
-    el.taskFilters.addEventListener('click', (e) => {
-      const btn = e.target.closest('.filter-pill');
-      if (!btn) return;
-      state.taskFilter = btn.dataset.filter;
-      el.taskFilters.querySelectorAll('.filter-pill').forEach((p) => p.classList.remove('active'));
-      btn.classList.add('active');
-      renderTasks();
-    });
-
-    el.taskSearch.addEventListener('input', () => {
-      state.taskQuery = el.taskSearch.value;
-      renderTasks();
-    });
 
     el.btnImportVault.addEventListener('click', () => el.vaultFolderInput.click());
     el.btnChooseFiles.addEventListener('click', () => el.vaultFilesInput.click());
@@ -427,10 +389,7 @@
     });
 
     el.btnConfirmPaste.addEventListener('click', () => {
-      const parsed = obs.filterTasksByTag(
-        obs.parseMarkdownTasks(el.pasteTextarea.value, 'Manual'),
-        state.obsidianSettings.tagFilter
-      );
+      const parsed = obs.parseMarkdownTasks(el.pasteTextarea.value, 'Manual');
       if (el.pasteReplaceChk.checked) {
         state.tasks = parsed;
       } else {

@@ -136,9 +136,10 @@
   }
 
   function loadSettings(defaultTagFilter = '#target') {
-    const isHttp = typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol);
+    const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+    const isLocalhost = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\]|::1)$/i.test(hostname);
     const fallback = {
-      mode: isHttp ? 'local-server' : 'manual',
+      mode: isLocalhost ? 'local-server' : 'manual',
       localServerUrl: '/api/obsidian/tasks',
       syncUrl: '',
       restUrl: 'http://127.0.0.1:27123',
@@ -151,9 +152,13 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
+          const savedMode = !isLocalhost && parsed.mode === 'local-server'
+            ? 'manual'
+            : (parsed.mode || fallback.mode);
           return {
             ...fallback,
             ...parsed,
+            mode: savedMode,
             tagFilter: typeof parsed.tagFilter === 'string' ? parsed.tagFilter : defaultTagFilter,
           };
         }
@@ -208,7 +213,10 @@
       });
       if (!res.ok) throw new Error(`Server ${res.status}`);
       const data = await res.json();
-      const notes = Array.isArray(data?.notes) ? data.notes : [];
+      if (!data || !Array.isArray(data.notes)) {
+        throw new Error('Некорректный ответ локального сервера');
+      }
+      const notes = data.notes;
       const allTasks = [];
       for (const note of notes) {
         allTasks.push(...parseMarkdownTasks(note.content, note.source || 'Note'));
