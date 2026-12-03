@@ -87,6 +87,9 @@ window.STARTPAGE_CONFIG = {
     },
   ],
 
+  // Фильтр тегов Obsidian по умолчанию (оставьте пустым, чтобы показывать все задачи)
+  defaultObsidianTagFilter: '#target',
+
   // Демо-задачи Obsidian (показываются только при самом первом открытии, если нет сохранённых)
   defaultObsidianTasks: [
     '- [ ] Настроить стартовую страницу в Firefox #firefox',

@@ -18,12 +18,37 @@
     '🔽': { level: 'low', label: '-', weight: 0 },
   };
 
+  const EXCLUDED_DIR_RE = /(^|\/)(\.obsidian|\.git|\.trash|99 Система|90 Архив)(\/|$)/i;
+  const DAILY_DIR_RE = /(^|\/)01 Дневник(\/|$)/;
+
   function getTodayISO() {
     const now = new Date();
     const y = now.getFullYear();
     const m = String(now.getMonth() + 1).padStart(2, '0');
     const d = String(now.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
+  }
+
+  /**
+   * Filters vault file paths: excludes system/archive folders and all but today's daily note.
+   */
+  function shouldIncludeNotePath(relativePath, todayISO = getTodayISO()) {
+    const normalized = String(relativePath || '')
+      .replace(/\\/g, '/')
+      .replace(/^\/+/, '');
+    if (!normalized) return false;
+    if (!/\.(md|txt)$/i.test(normalized)) return false;
+    if (EXCLUDED_DIR_RE.test(normalized)) return false;
+
+    if (DAILY_DIR_RE.test(normalized)) {
+      const filename = normalized.split('/').pop() || '';
+      const basename = filename.replace(/\.(md|txt)$/i, '');
+      if (basename !== todayISO) {
+        return false;
+      }
+    }
+
+    return true;
   }
 
   function parseMarkdownTasks(markdown, source = 'Note') {
@@ -85,20 +110,58 @@
       .join('\n');
   }
 
-  function loadSettings() {
-    try {
-      const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch (_) {
-      // ignore malformed storage
-    }
-    return {
-      mode: 'manual',
+  function normalizeTagFilters(tagFilter) {
+    if (!tagFilter) return [];
+    return String(tagFilter)
+      .split(/[\s,]+/)
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean)
+      .map((t) => (t.startsWith('#') ? t : `#${t}`));
+  }
+
+  /**
+   * Filters tasks to those containing at least one tag matching tagFilter (supports subtags).
+   */
+  function filterTasksByTag(tasks, tagFilter) {
+    const requiredTags = normalizeTagFilters(tagFilter);
+    if (requiredTags.length === 0) return tasks;
+
+    return tasks.filter((task) => {
+      if (!Array.isArray(task.tags) || task.tags.length === 0) return false;
+      return task.tags.some((tag) => {
+        const lower = String(tag).toLowerCase();
+        return requiredTags.some((req) => lower === req || lower.startsWith(`${req}/`));
+      });
+    });
+  }
+
+  function loadSettings(defaultTagFilter = '#target') {
+    const isHttp = typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol);
+    const fallback = {
+      mode: isHttp ? 'local-server' : 'manual',
+      localServerUrl: '/api/obsidian/tasks',
       syncUrl: '',
       restUrl: 'http://127.0.0.1:27123',
       restToken: '',
       restNote: 'Tasks.md',
+      tagFilter: defaultTagFilter,
     };
+    try {
+      const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            ...fallback,
+            ...parsed,
+            tagFilter: typeof parsed.tagFilter === 'string' ? parsed.tagFilter : defaultTagFilter,
+          };
+        }
+      }
+    } catch (_) {
+      // ignore malformed storage
+    }
+    return fallback;
   }
 
   function saveSettings(settings) {
@@ -123,11 +186,10 @@
   }
 
   async function readFilesList(fileList) {
-    const mdFiles = Array.from(fileList).filter((f) => {
-      const rel = f.webkitRelativePath || f.name;
-      if (rel.includes('/.obsidian/') || rel.startsWith('.obsidian/')) return false;
-      return f.name.toLowerCase().endsWith('.md') || f.name.toLowerCase().endsWith('.txt');
-    });
+    const todayISO = getTodayISO();
+    const mdFiles = Array.from(fileList).filter((f) =>
+      shouldIncludeNotePath(f.webkitRelativePath || f.name, todayISO)
+    );
 
     const allTasks = [];
     for (const file of mdFiles) {
@@ -139,6 +201,21 @@
   }
 
   async function fetchFromSettings(settings) {
+    if (settings.mode === 'local-server') {
+      const endpoint = settings.localServerUrl || '/api/obsidian/tasks';
+      const res = await fetch(endpoint, {
+        cache: 'no-store',
+      });
+      if (!res.ok) throw new Error(`Server ${res.status}`);
+      const data = await res.json();
+      const notes = Array.isArray(data?.notes) ? data.notes : [];
+      const allTasks = [];
+      for (const note of notes) {
+        allTasks.push(...parseMarkdownTasks(note.content, note.source || 'Note'));
+      }
+      return allTasks;
+    }
+
     if (settings.mode === 'json' && settings.syncUrl) {
       const res = await fetch(settings.syncUrl);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -166,8 +243,10 @@
 
   window.ObsidianTasks = {
     getTodayISO,
+    shouldIncludeNotePath,
     parseMarkdownTasks,
     tasksToMarkdown,
+    filterTasksByTag,
     loadSettings,
     saveSettings,
     loadTasks,

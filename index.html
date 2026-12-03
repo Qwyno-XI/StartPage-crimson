@@ -176,10 +176,16 @@
         <label class="field-label">
           <span>Режим авто-синхронизации (опционально):</span>
           <select id="sync-mode-select" class="modal-input">
+            <option value="local-server">Локальный сервер (при загрузке / обновлении)</option>
             <option value="manual">Вручную (Папка / Drag & Drop / Вставка)</option>
             <option value="json">Локальный файл / URL (tasks.json или .md)</option>
             <option value="obsidian-rest">Obsidian Local REST API (127.0.0.1:27123)</option>
           </select>
+        </label>
+
+        <label class="field-label">
+          <span>Фильтр по тегу (пусто — все задачи):</span>
+          <input type="text" id="tag-filter-input" class="modal-input" placeholder="#target" />
         </label>
 
         <div id="settings-json-group" class="settings-group hidden">

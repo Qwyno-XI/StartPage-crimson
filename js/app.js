@@ -18,7 +18,7 @@
     tasks: obs.loadTasks(cfg.defaultObsidianTasks),
     taskFilter: 'open',
     taskQuery: '',
-    obsidianSettings: obs.loadSettings(),
+    obsidianSettings: obs.loadSettings(cfg.defaultObsidianTagFilter ?? '#target'),
   };
 
   // DOM References
@@ -54,6 +54,7 @@
     btnConfirmPaste: document.getElementById('btn-confirm-paste'),
     modalSettings: document.getElementById('modal-settings'),
     syncModeSelect: document.getElementById('sync-mode-select'),
+    tagFilterInput: document.getElementById('tag-filter-input'),
     settingsJsonGroup: document.getElementById('settings-json-group'),
     settingsRestGroup: document.getElementById('settings-rest-group'),
     syncUrlInput: document.getElementById('sync-url-input'),
@@ -239,10 +240,14 @@
   }
 
   /* -------------------- Obsidian Tasks UI -------------------- */
+  function getTagMatchedTasks() {
+    return obs.filterTasksByTag(state.tasks, state.obsidianSettings.tagFilter);
+  }
+
   function getFilteredTasks() {
     const q = state.taskQuery.toLowerCase().trim();
 
-    return state.tasks
+    return getTagMatchedTasks()
       .filter((t) => {
         if (state.taskFilter === 'open' && t.done) return false;
         if (state.taskFilter === 'done' && !t.done) return false;
@@ -260,7 +265,7 @@
 
   function renderTasks() {
     const filtered = getFilteredTasks();
-    const openCount = state.tasks.filter((t) => !t.done).length;
+    const openCount = getTagMatchedTasks().filter((t) => !t.done).length;
     el.tasksCount.textContent = String(openCount);
 
     el.tasksList.innerHTML = '';
@@ -326,14 +331,18 @@
 
   function updateSourceUI() {
     const s = state.obsidianSettings;
-    if (s.mode === 'obsidian-rest') {
-      el.sourceLabel.textContent = `Obsidian REST: ${s.restNote || 'Vault'}`;
+    const tagSuffix = s.tagFilter ? ` • ${s.tagFilter}` : '';
+    if (s.mode === 'local-server') {
+      el.sourceLabel.textContent = `Obsidian Vault (сервер)${tagSuffix}`;
+      el.btnSyncRemote.classList.remove('hidden');
+    } else if (s.mode === 'obsidian-rest') {
+      el.sourceLabel.textContent = `Obsidian REST: ${s.restNote || 'Vault'}${tagSuffix}`;
       el.btnSyncRemote.classList.remove('hidden');
     } else if (s.mode === 'json') {
-      el.sourceLabel.textContent = 'URL / JSON источник';
+      el.sourceLabel.textContent = `URL / JSON источник${tagSuffix}`;
       el.btnSyncRemote.classList.remove('hidden');
     } else {
-      el.sourceLabel.textContent = 'Локальный кэш браузера';
+      el.sourceLabel.textContent = `Локальный кэш браузера${tagSuffix}`;
       el.btnSyncRemote.classList.add('hidden');
     }
   }
@@ -341,7 +350,7 @@
   async function handleImportedFiles(fileList) {
     const { tasks, fileCount } = await obs.readFilesList(fileList);
     if (fileCount === 0) return;
-    state.tasks = tasks;
+    state.tasks = obs.filterTasksByTag(tasks, state.obsidianSettings.tagFilter);
     obs.saveTasks(state.tasks);
     el.sourceLabel.textContent = `Импорт: ${fileCount} файл(ов)`;
     renderTasks();
@@ -352,7 +361,7 @@
       el.sourceLabel.textContent = 'Синхронизация...';
       const remoteTasks = await obs.fetchFromSettings(state.obsidianSettings);
       if (remoteTasks) {
-        state.tasks = remoteTasks;
+        state.tasks = obs.filterTasksByTag(remoteTasks, state.obsidianSettings.tagFilter);
         obs.saveTasks(state.tasks);
         renderTasks();
         updateSourceUI();
@@ -418,7 +427,10 @@
     });
 
     el.btnConfirmPaste.addEventListener('click', () => {
-      const parsed = obs.parseMarkdownTasks(el.pasteTextarea.value, 'Manual');
+      const parsed = obs.filterTasksByTag(
+        obs.parseMarkdownTasks(el.pasteTextarea.value, 'Manual'),
+        state.obsidianSettings.tagFilter
+      );
       if (el.pasteReplaceChk.checked) {
         state.tasks = parsed;
       } else {
@@ -433,6 +445,7 @@
     el.btnObsidianSettings.addEventListener('click', () => {
       const s = state.obsidianSettings;
       el.syncModeSelect.value = s.mode;
+      el.tagFilterInput.value = s.tagFilter ?? '';
       el.syncUrlInput.value = s.syncUrl || '';
       el.restUrlInput.value = s.restUrl || 'http://127.0.0.1:27123';
       el.restTokenInput.value = s.restToken || '';
@@ -448,6 +461,8 @@
     el.btnSaveSettings.addEventListener('click', () => {
       state.obsidianSettings = {
         mode: el.syncModeSelect.value,
+        localServerUrl: state.obsidianSettings.localServerUrl || '/api/obsidian/tasks',
+        tagFilter: el.tagFilterInput.value.trim(),
         syncUrl: el.syncUrlInput.value.trim(),
         restUrl: el.restUrlInput.value.trim(),
         restToken: el.restTokenInput.value.trim(),
@@ -455,6 +470,7 @@
       };
       obs.saveSettings(state.obsidianSettings);
       updateSourceUI();
+      renderTasks();
       closeModal(el.modalSettings);
       if (state.obsidianSettings.mode !== 'manual') {
         syncFromRemote();
