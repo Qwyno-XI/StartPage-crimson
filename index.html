@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>~ / startpage</title>
+  <link rel="icon" type="image/jpeg" href="assets/icon_site.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <canvas id="snow-canvas" class="snow-canvas" aria-hidden="true"></canvas>
+
+  <main class="container">
+    <!-- Top Bar: Clock, Date, Greeting -->
+    <header class="header">
+      <div class="greeting-block">
+        <span class="prompt-symbol">&gt;_</span>
+        <span id="greeting" class="greeting-text">Добрый день</span>
+        <span class="username" id="username-display"></span>
+      </div>
+      <div class="clock-block">
+        <time id="clock" class="clock">00:00:00</time>
+        <span id="date" class="date">...</span>
+      </div>
+    </header>
+
+    <!-- Search Bar with Bang Prefixes -->
+    <section class="search-section" aria-label="Поиск">
+      <form id="search-form" class="search-form" autocomplete="off">
+        <span id="search-engine-badge" class="engine-badge" title="Текущий поисковик">
+          <span class="engine-dot"></span>
+          <span id="engine-name">Brave</span>
+        </span>
+        <input
+          type="text"
+          id="search-input"
+          class="search-input"
+          placeholder="Поиск или префикс (!b, !gh, !yt, !px)..."
+        />
+        <kbd class="search-hint">/</kbd>
+      </form>
+      <div id="bang-hints" class="bang-hints" aria-live="polite"></div>
+    </section>
+
+    <!-- Main Content Grid: Bookmarks Tabs + Obsidian Tasks -->
+    <div class="workspace-grid">
+      <!-- Left/Main Panel: Categorized Bookmarks (Tartarus/Dawn style) -->
+      <section class="panel bookmarks-panel" aria-label="Закладки">
+        <div class="panel-header">
+          <nav id="tabs-nav" class="tabs-nav" role="tablist" aria-label="Категории"></nav>
+          <div class="bookmark-actions">
+            <button id="btn-manage-bookmarks" class="icon-btn" type="button" title="Добавить ссылку или раздел" aria-label="Добавить ссылку или раздел">+</button>
+            <button id="btn-edit-bookmarks" class="icon-btn" type="button" title="Удалить разделы или ссылки" aria-label="Удалить разделы или ссылки">
+              <svg class="edit-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div id="bookmarks-container" class="bookmarks-container" role="tabpanel"></div>
+      </section>
+
+      <!-- Right Panel: Obsidian Tasks Integration -->
+      <aside class="panel obsidian-panel" aria-label="Задачи Obsidian">
+        <div class="panel-header">
+          <div class="obsidian-title-wrap">
+            <span class="obsidian-icon" aria-hidden="true">◆</span>
+            <h2 class="panel-title">Задачи</h2>
+            <span id="tasks-count" class="tasks-badge">0</span>
+          </div>
+          <div class="obsidian-actions">
+            <button id="btn-import-vault" class="icon-btn" title="Выбрать папку Obsidian или .md файлы">
+              Импорт
+            </button>
+            <button id="btn-paste-md" class="icon-btn" title="Вставить Markdown задачи вручную">
+              + MD
+            </button>
+            <button id="btn-obsidian-settings" class="icon-btn" title="Настройки источника Obsidian">
+              Настройки
+            </button>
+          </div>
+        </div>
+
+        <!-- Dropzone & Task List -->
+        <div id="obsidian-dropzone" class="obsidian-dropzone">
+          <ul id="tasks-list" class="tasks-list"></ul>
+          <div id="tasks-empty" class="tasks-empty hidden">
+            <p class="empty-title">Нет задач для отображения</p>
+            <p class="empty-sub">
+              Перетащите <code>.md</code> файлы из вашего Obsidian Vault сюда, выберите папку через <strong>Импорт</strong> или подключите локальный REST API / JSON.
+            </p>
+          </div>
+        </div>
+
+        <footer class="obsidian-footer">
+          <span id="obsidian-source-label" class="source-label">Локальный кэш</span>
+          <div class="footer-btns">
+            <button id="btn-sync-remote" class="text-btn hidden" title="Обновить из настроенного источника">↻ Обновить</button>
+            <button id="btn-export-md" class="text-btn" title="Скопировать текущий список как Markdown">Копировать MD</button>
+          </div>
+        </footer>
+
+        <!-- Hidden File Inputs -->
+        <input type="file" id="vault-folder-input" webkitdirectory directory multiple hidden />
+        <input type="file" id="vault-files-input" accept=".md,.txt" multiple hidden />
+      </aside>
+    </div>
+
+    <footer class="page-footer">
+      <a
+        href="https://github.com/Qwyno-XI"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="github-footer-link"
+        aria-label="GitHub"
+      >
+        <svg class="github-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            fill="currentColor"
+            d="M12 0.3C5.37 0.3 0 5.67 0 12.3c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58 0-.29-.01-1.04-.02-2.04-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.74.08-.73.08-.73 1.21.08 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.66-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.49 5.92.43.37.82 1.1.82 2.22 0 1.61-.01 2.9-.01 3.29 0 .32.22.7.83.58C20.56 22.1 24 17.6 24 12.3 24 5.67 18.63 0.3 12 0.3Z"
+          />
+        </svg>
+        <span>GitHub</span>
+      </a>
+    </footer>
+  </main>
+
+  <div id="modal-bookmarks" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-bookmarks-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card bookmarks-modal-card">
+      <div class="modal-header">
+        <h3 id="modal-bookmarks-title">Добавить ссылку или раздел</h3>
+        <button class="modal-close" data-close="modal-bookmarks" aria-label="Закрыть">✕</button>
+      </div>
+      <form id="bookmark-tab-form" class="manager-new-tab-form">
+        <label class="field-label" for="bookmark-tab-name-input">Новый раздел</label>
+        <div class="manager-inline-form">
+          <input id="bookmark-tab-name-input" class="modal-input" type="text" required maxlength="30" placeholder="Название раздела" />
+          <button class="btn-secondary" type="submit">Создать</button>
+        </div>
+      </form>
+      <form id="bookmark-form" class="settings-form">
+        <h4 class="manager-subtitle">Добавить ссылку</h4>
+        <label class="field-label">Раздел
+          <select id="bookmark-tab-select" class="modal-input"></select>
+        </label>
+        <label class="field-label">Название
+          <input id="bookmark-name-input" class="modal-input" type="text" required maxlength="60" placeholder="Например, NotebookLM" />
+        </label>
+        <label class="field-label">Адрес
+          <input id="bookmark-url-input" class="modal-input" type="url" required placeholder="https://example.com" />
+        </label>
+        <div class="modal-actions">
+          <button class="btn-primary" type="submit">Добавить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="modal-edit-bookmarks" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-edit-bookmarks-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card bookmarks-modal-card">
+      <div class="modal-header">
+        <h3 id="modal-edit-bookmarks-title">Удаление разделов и ссылок</h3>
+        <button class="modal-close" data-close="modal-edit-bookmarks" aria-label="Закрыть">✕</button>
+      </div>
+      <div id="bookmark-manager-list" class="bookmark-manager-list"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Paste Markdown / Quick Add -->
+  <div id="modal-paste" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-paste-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-paste-title">Импорт задач из Markdown</h3>
+        <button class="modal-close" data-close="modal-paste">✕</button>
+      </div>
+      <p class="modal-desc">Вставьте фрагмент заметки Obsidian (формат <code>- [ ] Задача #тег</code>):</p>
+      <textarea id="paste-md-textarea" class="modal-textarea" rows="8" placeholder="- [ ] Закончить проект #work&#10;- [x] Настроить Firefox #setup"></textarea>
+      <div class="modal-actions">
+        <label class="checkbox-label">
+          <input type="checkbox" id="paste-replace-chk" />
+          Заменить текущий список
+        </label>
+        <div class="modal-btn-group">
+          <button class="btn-secondary" data-close="modal-paste">Отмена</button>
+          <button id="btn-confirm-paste" class="btn-primary">Добавить задачи</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Obsidian Source Settings -->
+  <div id="modal-settings" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-settings-title">Интеграция с Obsidian</h3>
+        <button class="modal-close" data-close="modal-settings">✕</button>
+      </div>
+      <div class="settings-form">
+        <label class="field-label">
+          <span>Режим авто-синхронизации (опционально):</span>
+          <select id="sync-mode-select" class="modal-input">
+            <option value="local-server">Локальный сервер (при загрузке / обновлении)</option>
+            <option value="manual">Вручную (Папка / Drag & Drop / Вставка)</option>
+            <option value="json">Локальный файл / URL (tasks.json или .md)</option>
+            <option value="obsidian-rest">Obsidian Local REST API (127.0.0.1:27123)</option>
+          </select>
+        </label>
+
+        <label class="field-label">
+          <span>Фильтр по тегу (пусто — все задачи):</span>
+          <input type="text" id="tag-filter-input" class="modal-input" placeholder="#target" />
+        </label>
+
+        <div id="settings-json-group" class="settings-group hidden">
+          <label class="field-label">
+            <span>URL к файлу (.md или .json):</span>
+            <input type="text" id="sync-url-input" class="modal-input" placeholder="http://localhost:8080/tasks.md" />
+          </label>
+        </div>
+
+        <div id="settings-rest-group" class="settings-group hidden">
+          <label class="field-label">
+            <span>API URL:</span>
+            <input type="text" id="rest-url-input" class="modal-input" value="http://127.0.0.1:27123" />
+          </label>
+          <label class="field-label">
+            <span>Bearer Token (из плагина Local REST API):</span>
+            <input type="password" id="rest-token-input" class="modal-input" placeholder="Вставьте API ключ..." />
+          </label>
+          <label class="field-label">
+            <span>Путь к заметке в Vault:</span>
+            <input type="text" id="rest-note-input" class="modal-input" placeholder="Tasks.md или Daily/2026-12-02.md" />
+          </label>
+        </div>
+
+        <div class="modal-actions">
+          <button id="btn-choose-files" class="btn-secondary">Выбрать .md файлы</button>
+          <div class="modal-btn-group">
+            <button class="btn-secondary" data-close="modal-settings">Закрыть</button>
+            <button id="btn-save-settings" class="btn-primary">Сохранить</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/obsidian.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
